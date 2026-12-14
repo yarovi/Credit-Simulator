@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Credit Simulator
   version: 0.0.1
-  description: Contrato de consulta, listado y selección de ofertas de crédito.
+  description: Contrato de consulta, listado, selección y desembolso de créditos.
 paths:
   /api/v1/creditos/consultas:
     post:
@@ -179,13 +179,94 @@ paths:
                 title: Error interno
                 status: 500
                 detail: No se pudo procesar la solicitud.
+  /api/v1/creditos/desembolsos:
+    post:
+      operationId: desembolsarCredito
+      summary: Solicitar y ejecutar desembolso
+      security:
+        - AccessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisbursementRequest'
+      responses:
+        '201':
+          description: Solicitud registrada, desembolsada o cancelada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisbursementResponse'
+        '400':
+          description: La solicitud contiene datos inválidos.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/invalid-request
+                title: Solicitud inválida
+                status: 400
+                detail: La solicitud contiene datos inválidos.
+        '401':
+          description: No se pudo autorizar la solicitud.
+          headers:
+            WWW-Authenticate:
+              description: Desafío de autenticación para el esquema de token propio
+                de la API.
+              schema:
+                type: string
+                example: AccessToken realm="credit-simulator"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/unauthorized
+                title: No autorizado
+                status: 401
+                detail: No se pudo autorizar la solicitud.
+        '404':
+          description: El recurso solicitado no está disponible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/resource-not-available
+                title: Recurso no disponible
+                status: 404
+                detail: El recurso solicitado no está disponible.
+        '409':
+          description: No es posible procesar la solicitud.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/conflict
+                title: Conflicto
+                status: 409
+                detail: No es posible procesar la solicitud.
+        '500':
+          description: No se pudo procesar la solicitud.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/internal-error
+                title: Error interno
+                status: 500
+                detail: No se pudo procesar la solicitud.
 components:
   securitySchemes:
     AccessToken:
       type: apiKey
       in: header
       name: X-Access-Token
-      description: Token de acceso a las ofertas de crédito.
+      description: Token de acceso a ofertas y desembolso, válido 180 segundos.
   schemas:
     AccessResponse:
       type: object
@@ -284,3 +365,39 @@ components:
         validUntil:
           type: string
           format: date-time
+    DisbursementRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - destinationAccountId
+        - termsAccepted
+      properties:
+        destinationAccountId:
+          type: string
+          format: uuid
+        termsAccepted:
+          type: boolean
+          description: Debe ser true.
+    DisbursementResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - applicationId
+        - status
+        - message
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        disbursementId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Nulo u omitido cuando la solicitud se cancela.
+        status:
+          type: string
+          enum:
+            - DISBURSED
+            - CANCELLED
+        message:
+          type: string

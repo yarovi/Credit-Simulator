@@ -1,4 +1,3 @@
-
 app:
   datasource:
     customer:
@@ -16,6 +15,3 @@ app:
 spring:
   config:
     import: "file:./.env[.properties]"
-  jpa:
-    hibernate:
-      ddl-auto: validate

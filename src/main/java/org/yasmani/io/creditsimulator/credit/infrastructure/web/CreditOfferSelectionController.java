@@ -1,6 +1,7 @@
 
 package org.yasmani.io.creditsimulator.credit.infrastructure.web;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,7 @@ public class CreditOfferSelectionController {
   }
 
   @PostMapping
+  @SecurityRequirement(name = "AccessToken")
   public ResponseEntity<?> seleccionar(
       @RequestHeader(
           value = "X-Access-Token",

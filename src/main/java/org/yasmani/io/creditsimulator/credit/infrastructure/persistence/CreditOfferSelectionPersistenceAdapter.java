@@ -4,6 +4,7 @@ import org.springframework.stereotype.Repository;
 import org.yasmani.io.creditsimulator.credit.domain.model.CreditOfferSelection;
 import org.yasmani.io.creditsimulator.credit.domain.port.out.CreditOfferSelectionRepositoryPort;
 
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -42,5 +43,10 @@ public class CreditOfferSelectionPersistenceAdapter implements CreditOfferSelect
         saved.getSelectedAt(),
         saved.getStatus()
     );
+  }
+
+  @Override
+  public Optional<CreditOfferSelection> findByCustomerIdForUpdate(UUID customerId) {
+    return repository.findByCustomerIdForUpdate(customerId).map(s -> new CreditOfferSelection(s.getId(), s.getCustomerId(), s.getOfferId(), s.getSelectedAt(), s.getStatus()));
   }
 }

@@ -1,16 +1,39 @@
 spring:
   application:
     name: credit-simulator
+
   profiles:
     default: local
+
   autoconfigure:
     exclude:
-#      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
       - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
 
   flyway:
     enabled: false
-    jpa:
-      hibernate:
-        ddl-auto: validate
-      open-in-view: false
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER_URI}
+          jwk-set-uri: ${OIDC_JWK_SET_URI}
+          audiences:
+            - ${OIDC_AUDIENCE}
+
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    persist-authorization: false
+    operations-sorter: alpha
+    tags-sorter: alpha
+

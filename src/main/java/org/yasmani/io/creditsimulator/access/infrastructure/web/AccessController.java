@@ -1,5 +1,6 @@
 package org.yasmani.io.creditsimulator.access.infrastructure.web;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -33,6 +34,7 @@ public class AccessController {
   }
 
   @PostMapping
+  @SecurityRequirement(name = "AccessToken")
   public Consultar200Response consultar(
       @Valid @RequestBody ConsultarRequest request
   ) {

@@ -1,0 +1,22 @@
+INSERT INTO customer_identities (
+    id,
+    customer_id,
+    issuer,
+    subject,
+    enabled
+)
+VALUES
+    (
+        '40000000-0000-4000-8000-000000000001',
+        '10000000-0000-4000-8000-000000000001',
+        'http://localhost:8180/realms/credit-simulator',
+        'edf0535b-a97c-414d-bb04-66c92873e8b3',
+        TRUE
+    ),
+    (
+        '40000000-0000-4000-8000-000000000002',
+        '10000000-0000-4000-8000-000000000002',
+        'http://localhost:8180/realms/credit-simulator',
+        'fcf123d8-6928-40ad-a559-dbefe7d17dfc',
+        TRUE
+    );

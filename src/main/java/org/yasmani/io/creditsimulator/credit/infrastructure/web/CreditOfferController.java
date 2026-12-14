@@ -1,6 +1,7 @@
 
 package org.yasmani.io.creditsimulator.credit.infrastructure.web;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -40,6 +41,7 @@ public class CreditOfferController {
   }
 
   @GetMapping
+  @SecurityRequirement(name = "AccessToken")
   public ResponseEntity<?> consultarOfertas(
       @RequestHeader(
           value = "X-Access-Token",
