@@ -1,0 +1,286 @@
+openapi: 3.0.3
+info:
+  title: Credit Simulator
+  version: 0.0.1
+  description: Contrato de consulta, listado y selección de ofertas de crédito.
+paths:
+  /api/v1/creditos/consultas:
+    post:
+      operationId: consultar
+      summary: Consultar si hay ofertas vigentes para un documento
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documentNumber]
+              properties:
+                documentNumber:
+                  type: string
+                  pattern: '^[0-9]{8}$'
+                  example: '70000001'
+      responses:
+        '200':
+          description: La consulta devuelve un token si hay ofertas vigentes. Un documento desconocido y un cliente sin ofertas reciben el mismo resultado público.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AccessResponse'
+                  - $ref: '#/components/schemas/NoOffersResponse'
+        '400':
+          description: La solicitud requiere un número de documento de 8 dígitos.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [type, title, status, detail, field]
+                properties:
+                  type:
+                    type: string
+                    enum: [/problems/invalid-document-number]
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                    enum: [400]
+                  detail:
+                    type: string
+                    example: Ingresa un número de documento de 8 dígitos.
+                  field:
+                    type: string
+                    enum: [documentNumber]
+                  instance:
+                    type: string
+                    format: uri-reference
+  /api/v1/creditos/ofertas:
+    get:
+      operationId: consultarOfertas
+      summary: Listar ofertas vigentes del cliente
+      security:
+        - AccessToken: []
+      responses:
+        '200':
+          description: Ofertas vigentes del cliente. Lista vacía si no hay ofertas disponibles.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CreditOfferResponse'
+        '401':
+          description: No se pudo autorizar la solicitud.
+          headers:
+            WWW-Authenticate:
+              description: Desafío de autenticación para el esquema de token propio de la
+                API.
+              schema:
+                type: string
+                example: AccessToken realm="credit-simulator"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/unauthorized
+                title: No autorizado
+                status: 401
+                detail: No se pudo autorizar la solicitud.
+        '500':
+          description: No se pudo procesar la solicitud.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/internal-error
+                title: Error interno
+                status: 500
+                detail: No se pudo procesar la solicitud.
+  /api/v1/creditos/ofertas/selecciones:
+    post:
+      operationId: seleccionarOferta
+      summary: Seleccionar una oferta de crédito
+      security:
+        - AccessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SelectionRequest'
+      responses:
+        '201':
+          description: Selección realizada correctamente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelectionResponse'
+        '400':
+          description: La solicitud contiene datos inválidos.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/invalid-request
+                title: Solicitud inválida
+                status: 400
+                detail: La solicitud contiene datos inválidos.
+        '401':
+          description: No se pudo autorizar la solicitud.
+          headers:
+            WWW-Authenticate:
+              description: Desafío de autenticación para el esquema de token propio de la API.
+              schema:
+                type: string
+                example: 'AccessToken realm="credit-simulator"'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/unauthorized
+                title: No autorizado
+                status: 401
+                detail: No se pudo autorizar la solicitud.
+        '404':
+          description: El recurso solicitado no está disponible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/resource-not-available
+                title: Recurso no disponible
+                status: 404
+                detail: El recurso solicitado no está disponible.
+        '409':
+          description: No es posible procesar la solicitud.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/conflict
+                title: Conflicto
+                status: 409
+                detail: No es posible procesar la solicitud.
+        '500':
+          description: No se pudo procesar la solicitud.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+              example:
+                type: /problems/internal-error
+                title: Error interno
+                status: 500
+                detail: No se pudo procesar la solicitud.
+components:
+  securitySchemes:
+    AccessToken:
+      type: apiKey
+      in: header
+      name: X-Access-Token
+      description: Token de acceso a las ofertas de crédito.
+  schemas:
+    AccessResponse:
+      type: object
+      additionalProperties: false
+      required: [accessToken, expiresAt]
+      properties:
+        accessToken:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+          description: El token vence 180 segundos después de su emisión.
+    NoOffersResponse:
+      type: object
+      additionalProperties: false
+      required: [result, message]
+      properties:
+        result:
+          type: string
+          enum: [NO_OFFERS_AVAILABLE]
+        message:
+          type: string
+          example: Por el momento no hay ofertas disponibles.
+    SelectionRequest:
+      type: object
+      additionalProperties: false
+      required: [offerCode]
+      properties:
+        offerCode:
+          type: string
+          minLength: 1
+          maxLength: 16
+          pattern: '^[a-fA-F0-9]{1,16}$'
+          example: A3F91C72B8E04D65
+    SelectionResponse:
+      type: object
+      additionalProperties: false
+      required: [selectionId, status, selectedAt, message]
+      properties:
+        selectionId:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        status:
+          type: string
+          enum: [SELECTED]
+        selectedAt:
+          type: string
+          format: date-time
+          example: '2026-12-14T16:40:00Z'
+        message:
+          type: string
+          example: La selección se realizó correctamente.
+    ApiProblem:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+    CreditOfferResponse:
+      type: object
+      additionalProperties: false
+      required: [offerCode, amount, currency, annualRate, termMonths, validFrom, validUntil]
+      properties:
+        offerCode:
+          type: string
+          minLength: 1
+          maxLength: 16
+          pattern: '^[a-fA-F0-9]{1,16}$'
+        amount:
+          type: number
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        annualRate:
+          type: number
+        termMonths:
+          type: integer
+          format: int32
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time

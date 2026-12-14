@@ -12,3 +12,6 @@ SELECT * FROM flyway_schema_history ORDER BY installed_rank;
 SELECT COUNT(*) FROM credit_offers;
 
 SELECT COUNT(*) FROM accounts;
+
+# From container credit
+psql -U credit_user -d credit_db

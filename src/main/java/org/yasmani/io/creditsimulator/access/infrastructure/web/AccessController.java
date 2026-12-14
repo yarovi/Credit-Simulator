@@ -1,13 +1,24 @@
 package org.yasmani.io.creditsimulator.access.infrastructure.web;
 
-import org.springframework.http.ResponseEntity;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.yasmani.io.creditsimulator.access.application.GenerarAccessTokenUseCase;
+import org.yasmani.io.creditsimulator.access.infrastructure.web.dto.AccessResponse;
+import org.yasmani.io.creditsimulator.access.infrastructure.web.dto.ConsultarRequest;
+import org.yasmani.io.creditsimulator.access.infrastructure.web.dto.Consultar200Response;
+import org.yasmani.io.creditsimulator.access.infrastructure.web.dto.NoOffersResponse;
 
-import java.time.Instant;
+import java.net.URI;
+import java.time.ZoneOffset;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/creditos/consultas")
@@ -22,26 +33,36 @@ public class AccessController {
   }
 
   @PostMapping
-  public ResponseEntity<AccessResponse> consultar(
-      @RequestBody AccessRequest request
+  public Consultar200Response consultar(
+      @Valid @RequestBody ConsultarRequest request
   ) {
-    return generarAccessToken.execute(request.documentNumber())
-        .map(token -> ResponseEntity.ok(
-            new AccessResponse(
-                token.value(),
-                token.expiresAt()
-            )
-        ))
-        .orElseGet(() -> ResponseEntity.notFound().build());
+    return generarAccessToken.execute(request.getDocumentNumber())
+        .<Consultar200Response>map(token ->
+            new AccessResponse()
+                .accessToken(UUID.fromString(token.value()))
+                .expiresAt(token.expiresAt().atOffset(ZoneOffset.UTC))
+        )
+        .orElseGet(() ->
+            new NoOffersResponse()
+                .result(NoOffersResponse.ResultEnum.NO_OFFERS_AVAILABLE)
+                .message("Por el momento no hay ofertas disponibles.")
+        );
   }
 
-  public record AccessRequest(String documentNumber) {
-  }
+  @ExceptionHandler({
+      MethodArgumentNotValidException.class,
+      HttpMessageNotReadableException.class
+  })
+  public ProblemDetail documentoInvalido() {
+    var problem = ProblemDetail.forStatusAndDetail(
+        HttpStatus.BAD_REQUEST,
+        "Ingresa un número de documento de 8 dígitos."
+    );
 
-  public record AccessResponse(
-      String accessToken,
-      Instant expiresAt
-  ) {
-  }
+    problem.setType(URI.create("/problems/invalid-document-number"));
+    problem.setTitle("Documento inválido");
+    problem.setProperty("field", "documentNumber");
 
+    return problem;
+  }
 }
