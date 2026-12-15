@@ -8,6 +8,7 @@ import org.yasmani.io.creditsimulator.customer.domain.port.CustomerRepositoryPor
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class ConsultarElegibilidadUseCase {
@@ -23,21 +24,29 @@ public class ConsultarElegibilidadUseCase {
     this.creditOfferRepositoryPort = creditOfferRepositoryPort;
   }
 
+  // Alternativa A: consulta por documento para pruebas locales.
   public Optional<EligibilityResult> execute(String documentNumber) {
-
     return customerRepositoryPort.findByDocumentNumber(documentNumber)
-        .map(customer -> {
+        .map(customer -> consultarOfertas(customer.id()));
+  }
 
-          var now = OffsetDateTime.now(Clock.systemUTC());
+  // Alternativa B: consulta mediante identidad autenticada.
+  public Optional<EligibilityResult> execute(UUID customerId) {
+    return customerRepositoryPort.findById(customerId)
+        .map(customer -> consultarOfertas(customer.id()));
+  }
 
-          var offers = creditOfferRepositoryPort
-              .findActiveByCustomerId(customer.id(), now);
+  private EligibilityResult consultarOfertas(UUID customerId) {
 
-          return new EligibilityResult(
-              customer.id(),
-              !offers.isEmpty(),
-              offers.size()
-          );
-        });
+    var now = OffsetDateTime.now(Clock.systemUTC());
+
+    var offers = creditOfferRepositoryPort
+        .findActiveByCustomerId(customerId, now);
+
+    return new EligibilityResult(
+        customerId,
+        !offers.isEmpty(),
+        offers.size()
+    );
   }
 }

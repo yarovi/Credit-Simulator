@@ -15,3 +15,13 @@ app:
 spring:
   config:
     import: "file:./.env[.properties]"
+
+springdoc:
+  swagger-ui:
+    oauth:
+      client-id: credit-simulator
+      use-pkce-with-authorization-code-grant: true
+
+logging:
+  level:
+    org.springframework.security: TRACE

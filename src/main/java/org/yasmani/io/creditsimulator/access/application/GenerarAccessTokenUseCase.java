@@ -7,7 +7,6 @@ import org.yasmani.io.creditsimulator.credit.domain.model.EligibilityResult;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,8 +31,17 @@ public class GenerarAccessTokenUseCase {
   }
 
   public Optional<AccessToken> execute(String documentNumber) {
+    return generarToken(elegibilidad.execute(documentNumber));
+  }
 
-    return elegibilidad.execute(documentNumber)
+  public Optional<AccessToken> execute(UUID customerId) {
+    return generarToken(elegibilidad.execute(customerId));
+  }
+
+  private Optional<AccessToken> generarToken(
+      Optional<EligibilityResult> eligibility
+  ) {
+    return eligibility
         .filter(EligibilityResult::hasActiveOffers)
         .map(result -> {
 

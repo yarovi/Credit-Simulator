@@ -7,6 +7,11 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import io.swagger.v3.oas.models.security.OAuthFlow;
+import io.swagger.v3.oas.models.security.OAuthFlows;
+import io.swagger.v3.oas.models.security.Scopes;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+
 @Configuration
 public class OpenApiConfig {
 
@@ -50,6 +55,24 @@ public class OpenApiConfig {
                         de consulta de ofertas.
                         Vigencia: 180 segundos.
                         """)
-            ));
+            )
+            .addSecuritySchemes(
+                "OAuth2",
+                new SecurityScheme()
+                    .type(SecurityScheme.Type.OAUTH2)
+                    .flows(new OAuthFlows()
+                        .authorizationCode(new OAuthFlow()
+                            .authorizationUrl(
+                                "http://localhost:8180/realms/credit-simulator/protocol/openid-connect/auth"
+                            )
+                            .tokenUrl(
+                                "http://localhost:8180/realms/credit-simulator/protocol/openid-connect/token"
+                            )
+                            .scopes(new Scopes()
+                                .addString("openid", "OpenID Connect"))
+                        )
+                    )
+            )
+        );
   }
 }
