@@ -30,7 +30,6 @@ public class OAuth2ResourceServerConfig {
           }
 
           auth.requestMatchers(HttpMethod.POST,
-                  "/api/v1/creditos/consultas",
                   "/api/v1/creditos/consultas/v2").hasRole("credit-user")
 
               .requestMatchers(HttpMethod.GET, "/api/v1/creditos/ofertas").hasRole("credit-user")
@@ -38,6 +37,8 @@ public class OAuth2ResourceServerConfig {
               .requestMatchers(HttpMethod.POST, "/api/v1/creditos/ofertas/selecciones").hasRole("credit-user")
 
               .requestMatchers(HttpMethod.POST, "/api/v1/creditos/desembolsos").hasRole("credit-user")
+
+              .requestMatchers(HttpMethod.GET, "/api/v1/cuentas/movimientos").hasRole("credit-user")
 
               .anyRequest().denyAll();
         })

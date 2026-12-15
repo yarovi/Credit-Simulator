@@ -3,7 +3,6 @@ package org.yasmani.io.creditsimulator.shared.infrastructure.config;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.info.Info;
-import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,7 +14,7 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 @Configuration
 public class OpenApiConfig {
 
-  public static final String SECURITY_SCHEME = "AccessToken";
+  public static final String SECURITY_SCHEME = "OAuth2";
 
   @Bean
   public OpenAPI creditSimulatorOpenAPI() {
@@ -37,25 +36,12 @@ public class OpenApiConfig {
                 3. Selección de una oferta de crédito.
                 4. Evaluación de riesgo y desembolso.
 
-                El token de acceso tiene una vigencia
-                de 180 segundos.
+                Autenticación federada mediante OAuth2.
 
                 Los errores siguen el estándar RFC 9457
                 (Problem Details for HTTP APIs).
                 """))
         .components(new Components()
-            .addSecuritySchemes(
-                SECURITY_SCHEME,
-                new SecurityScheme()
-                    .name("X-Access-Token")
-                    .type(SecurityScheme.Type.APIKEY)
-                    .in(SecurityScheme.In.HEADER)
-                    .description("""
-                        Token obtenido mediante el endpoint
-                        de consulta de ofertas.
-                        Vigencia: 180 segundos.
-                        """)
-            )
             .addSecuritySchemes(
                 "OAuth2",
                 new SecurityScheme()

@@ -4,66 +4,44 @@ info:
   version: 0.0.1
   description: Contrato de consulta, listado, selección y desembolso de créditos.
 paths:
-  /api/v1/creditos/consultas:
+  /api/v1/creditos/consultas/v2:
     post:
       operationId: consultar
-      summary: Consultar si hay ofertas vigentes para un documento
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [documentNumber]
-              properties:
-                documentNumber:
-                  type: string
-                  pattern: '^[0-9]{8}$'
-                  example: '70000001'
+      summary: Consultar elegibilidad del cliente federado
       responses:
         '200':
-          description: La consulta devuelve un token si hay ofertas vigentes. Un documento desconocido y un cliente sin ofertas reciben el mismo resultado público.
+          description: Disponibilidad de ofertas
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/AccessResponse'
-                  - $ref: '#/components/schemas/NoOffersResponse'
-        '400':
-          description: La solicitud requiere un número de documento de 8 dígitos.
+                $ref: '#/components/schemas/EligibilityResponse'
+        '401':
+          description: JWT ausente, inválido o expirado.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+              example: Bearer
+        '403':
+          description: Rol insuficiente o identidad federada no vinculada.
           content:
             application/problem+json:
               schema:
-                type: object
-                required: [type, title, status, detail, field]
-                properties:
-                  type:
-                    type: string
-                    enum: [/problems/invalid-document-number]
-                  title:
-                    type: string
-                  status:
-                    type: integer
-                    enum: [400]
-                  detail:
-                    type: string
-                    example: Ingresa un número de documento de 8 dígitos.
-                  field:
-                    type: string
-                    enum: [documentNumber]
-                  instance:
-                    type: string
-                    format: uri-reference
+                $ref: '#/components/schemas/ApiProblem'
+      security:
+        - OAuth2:
+            - openid
   /api/v1/creditos/ofertas:
     get:
       operationId: consultarOfertas
       summary: Listar ofertas vigentes del cliente
       security:
-        - AccessToken: []
+        - OAuth2:
+            - openid
       responses:
         '200':
-          description: Ofertas vigentes del cliente. Lista vacía si no hay ofertas disponibles.
+          description: Ofertas vigentes del cliente. Lista vacía si no hay ofertas
+            disponibles.
           content:
             application/json:
               schema:
@@ -71,23 +49,12 @@ paths:
                 items:
                   $ref: '#/components/schemas/CreditOfferResponse'
         '401':
-          description: No se pudo autorizar la solicitud.
+          description: JWT ausente, inválido o expirado.
           headers:
             WWW-Authenticate:
-              description: Desafío de autenticación para el esquema de token propio de la
-                API.
               schema:
                 type: string
-                example: AccessToken realm="credit-simulator"
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ApiProblem'
-              example:
-                type: /problems/unauthorized
-                title: No autorizado
-                status: 401
-                detail: No se pudo autorizar la solicitud.
+              example: Bearer
         '500':
           description: No se pudo procesar la solicitud.
           content:
@@ -99,12 +66,19 @@ paths:
                 title: Error interno
                 status: 500
                 detail: No se pudo procesar la solicitud.
+        '403':
+          description: Rol insuficiente o identidad federada no vinculada.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
   /api/v1/creditos/ofertas/selecciones:
     post:
       operationId: seleccionarOferta
       summary: Seleccionar una oferta de crédito
       security:
-        - AccessToken: []
+        - OAuth2:
+            - openid
       requestBody:
         required: true
         content:
@@ -130,22 +104,12 @@ paths:
                 status: 400
                 detail: La solicitud contiene datos inválidos.
         '401':
-          description: No se pudo autorizar la solicitud.
+          description: JWT ausente, inválido o expirado.
           headers:
             WWW-Authenticate:
-              description: Desafío de autenticación para el esquema de token propio de la API.
               schema:
                 type: string
-                example: 'AccessToken realm="credit-simulator"'
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ApiProblem'
-              example:
-                type: /problems/unauthorized
-                title: No autorizado
-                status: 401
-                detail: No se pudo autorizar la solicitud.
+              example: Bearer
         '404':
           description: El recurso solicitado no está disponible.
           content:
@@ -179,12 +143,19 @@ paths:
                 title: Error interno
                 status: 500
                 detail: No se pudo procesar la solicitud.
+        '403':
+          description: Rol insuficiente o identidad federada no vinculada.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
   /api/v1/creditos/desembolsos:
     post:
       operationId: desembolsarCredito
       summary: Solicitar y ejecutar desembolso
       security:
-        - AccessToken: []
+        - OAuth2:
+            - openid
       requestBody:
         required: true
         content:
@@ -210,23 +181,12 @@ paths:
                 status: 400
                 detail: La solicitud contiene datos inválidos.
         '401':
-          description: No se pudo autorizar la solicitud.
+          description: JWT ausente, inválido o expirado.
           headers:
             WWW-Authenticate:
-              description: Desafío de autenticación para el esquema de token propio
-                de la API.
               schema:
                 type: string
-                example: AccessToken realm="credit-simulator"
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ApiProblem'
-              example:
-                type: /problems/unauthorized
-                title: No autorizado
-                status: 401
-                detail: No se pudo autorizar la solicitud.
+              example: Bearer
         '404':
           description: El recurso solicitado no está disponible.
           content:
@@ -260,52 +220,92 @@ paths:
                 title: Error interno
                 status: 500
                 detail: No se pudo procesar la solicitud.
+        '403':
+          description: Rol insuficiente o identidad federada no vinculada.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+  /api/v1/cuentas/movimientos:
+    get:
+      operationId: consultarMovimientos
+      summary: Consultar movimientos del cliente federado
+      security:
+        - OAuth2:
+            - openid
+      parameters:
+        - name: accountId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Movimientos del cliente, ordenados por fecha descendente
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AccountMovementResponse'
+        '401':
+          description: JWT ausente, inválido o expirado
+        '400':
+          description: Identificador inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+        '403':
+          description: Rol insuficiente o identidad no vinculada
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+        '404':
+          description: Cuenta no disponible
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
+        '500':
+          description: Error interno
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblem'
 components:
   securitySchemes:
-    AccessToken:
-      type: apiKey
-      in: header
-      name: X-Access-Token
-      description: Token de acceso a ofertas y desembolso, válido 180 segundos.
+    OAuth2:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: http://localhost:8180/realms/credit-simulator/protocol/openid-connect/auth
+          tokenUrl: http://localhost:8180/realms/credit-simulator/protocol/openid-connect/token
+          scopes:
+            openid: OpenID Connect
   schemas:
-    AccessResponse:
-      type: object
-      additionalProperties: false
-      required: [accessToken, expiresAt]
-      properties:
-        accessToken:
-          type: string
-          format: uuid
-        expiresAt:
-          type: string
-          format: date-time
-          description: El token vence 180 segundos después de su emisión.
-    NoOffersResponse:
-      type: object
-      additionalProperties: false
-      required: [result, message]
-      properties:
-        result:
-          type: string
-          enum: [NO_OFFERS_AVAILABLE]
-        message:
-          type: string
-          example: Por el momento no hay ofertas disponibles.
     SelectionRequest:
       type: object
       additionalProperties: false
-      required: [offerCode]
+      required:
+        - offerCode
       properties:
         offerCode:
           type: string
           minLength: 1
           maxLength: 16
-          pattern: '^[a-fA-F0-9]{1,16}$'
+          pattern: ^[a-fA-F0-9]{1,16}$
           example: A3F91C72B8E04D65
     SelectionResponse:
       type: object
       additionalProperties: false
-      required: [selectionId, status, selectedAt, message]
+      required:
+        - selectionId
+        - status
+        - selectedAt
+        - message
       properties:
         selectionId:
           type: string
@@ -313,7 +313,8 @@ components:
           example: 550e8400-e29b-41d4-a716-446655440000
         status:
           type: string
-          enum: [SELECTED]
+          enum:
+            - SELECTED
         selectedAt:
           type: string
           format: date-time
@@ -323,7 +324,11 @@ components:
           example: La selección se realizó correctamente.
     ApiProblem:
       type: object
-      required: [type, title, status, detail]
+      required:
+        - type
+        - title
+        - status
+        - detail
       properties:
         type:
           type: string
@@ -341,13 +346,20 @@ components:
     CreditOfferResponse:
       type: object
       additionalProperties: false
-      required: [offerCode, amount, currency, annualRate, termMonths, validFrom, validUntil]
+      required:
+        - offerCode
+        - amount
+        - currency
+        - annualRate
+        - termMonths
+        - validFrom
+        - validUntil
       properties:
         offerCode:
           type: string
           minLength: 1
           maxLength: 16
-          pattern: '^[a-fA-F0-9]{1,16}$'
+          pattern: ^[a-fA-F0-9]{1,16}$
         amount:
           type: number
         currency:
@@ -401,3 +413,43 @@ components:
             - CANCELLED
         message:
           type: string
+    EligibilityResponse:
+      type: object
+      required:
+        - result
+        - message
+      properties:
+        result:
+          type: string
+          enum:
+            - OFFERS_AVAILABLE
+            - NO_OFFERS_AVAILABLE
+        message:
+          type: string
+    AccountMovementResponse:
+      type: object
+      required:
+        - transactionId
+        - accountNumber
+        - transactionType
+        - amount
+        - currency
+        - description
+        - createdAt
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        accountNumber:
+          type: string
+        transactionType:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time

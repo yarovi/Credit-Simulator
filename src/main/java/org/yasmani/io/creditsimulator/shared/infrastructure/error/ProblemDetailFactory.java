@@ -18,6 +18,11 @@ public final class ProblemDetailFactory {
     );
   }
 
+  public static ProblemDetail forbidden() {
+    return create(HttpStatus.FORBIDDEN, "/problems/forbidden",
+        "Acceso denegado", "No se pudo autorizar la solicitud.");
+  }
+
   public static ProblemDetail badRequest() {
     return create(
         HttpStatus.BAD_REQUEST,

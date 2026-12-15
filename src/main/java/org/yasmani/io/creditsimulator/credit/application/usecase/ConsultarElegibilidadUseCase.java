@@ -24,13 +24,6 @@ public class ConsultarElegibilidadUseCase {
     this.creditOfferRepositoryPort = creditOfferRepositoryPort;
   }
 
-  // Alternativa A: consulta por documento para pruebas locales.
-  public Optional<EligibilityResult> execute(String documentNumber) {
-    return customerRepositoryPort.findByDocumentNumber(documentNumber)
-        .map(customer -> consultarOfertas(customer.id()));
-  }
-
-  // Alternativa B: consulta mediante identidad autenticada.
   public Optional<EligibilityResult> execute(UUID customerId) {
     return customerRepositoryPort.findById(customerId)
         .map(customer -> consultarOfertas(customer.id()));

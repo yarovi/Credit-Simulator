@@ -1,20 +1,20 @@
 
 package org.yasmani.io.creditsimulator.credit.infrastructure.web;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.yasmani.io.creditsimulator.access.application.GenerarAccessTokenUseCase;
+import org.yasmani.io.creditsimulator.customer.application.usecase.ResolveCustomerIdentityUseCase;
 import org.yasmani.io.creditsimulator.access.infrastructure.web.dto.CreditOfferResponse;
 import org.yasmani.io.creditsimulator.credit.domain.port.out.CreditOfferRepositoryPort;
 import org.yasmani.io.creditsimulator.shared.infrastructure.error.ProblemDetailFactory;
@@ -29,36 +29,29 @@ public class CreditOfferController {
   private static final Logger log =
       LoggerFactory.getLogger(CreditOfferController.class);
 
-  private final GenerarAccessTokenUseCase accessTokenUseCase;
+  private final ResolveCustomerIdentityUseCase resolveCustomerIdentity;
   private final CreditOfferRepositoryPort creditOfferRepository;
 
   public CreditOfferController(
-      GenerarAccessTokenUseCase accessTokenUseCase,
+      ResolveCustomerIdentityUseCase resolveCustomerIdentity,
       CreditOfferRepositoryPort creditOfferRepository
   ) {
-    this.accessTokenUseCase = accessTokenUseCase;
+    this.resolveCustomerIdentity = resolveCustomerIdentity;
     this.creditOfferRepository = creditOfferRepository;
   }
 
   @GetMapping
-  @SecurityRequirement(name = "AccessToken")
+  @SecurityRequirement(name = "OAuth2", scopes = {"openid"})
   public ResponseEntity<?> consultarOfertas(
-      @RequestHeader(
-          value = "X-Access-Token",
-          required = false
-      ) String token
+      @AuthenticationPrincipal Jwt jwt
   ) {
 
-    var customerId = accessTokenUseCase.validate(token);
+    var customerId = resolveCustomerIdentity.execute(jwt.getClaimAsString("iss"), jwt.getSubject());
 
     if (customerId.isEmpty()) {
-      return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-          .header(
-              HttpHeaders.WWW_AUTHENTICATE,
-              "AccessToken realm=\"credit-simulator\""
-          )
+      return ResponseEntity.status(HttpStatus.FORBIDDEN)
           .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-          .body(ProblemDetailFactory.unauthorized());
+          .body(ProblemDetailFactory.forbidden());
     }
 
     var offers = creditOfferRepository.findActiveByCustomerId(

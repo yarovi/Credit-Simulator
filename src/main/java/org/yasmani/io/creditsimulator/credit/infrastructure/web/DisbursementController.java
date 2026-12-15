@@ -1,5 +1,7 @@
 package org.yasmani.io.creditsimulator.credit.infrastructure.web;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -7,7 +9,7 @@ import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
-import org.yasmani.io.creditsimulator.access.application.GenerarAccessTokenUseCase;
+import org.yasmani.io.creditsimulator.customer.application.usecase.ResolveCustomerIdentityUseCase;
 
 import org.yasmani.io.creditsimulator.access.infrastructure.web.dto.DisbursementRequest;
 import org.yasmani.io.creditsimulator.access.infrastructure.web.dto.DisbursementResponse;
@@ -18,27 +20,26 @@ import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/api/v1/creditos/desembolsos")
-@SecurityRequirement(name = "AccessToken")
+@SecurityRequirement(name = "OAuth2", scopes = {"openid"})
 public class DisbursementController {
   private static final Logger log = LoggerFactory.getLogger(DisbursementController.class);
-  private final GenerarAccessTokenUseCase tokens;
+  private final ResolveCustomerIdentityUseCase resolveCustomerIdentity;
   private final DesembolsarCreditoUseCase desembolso;
 
-  public DisbursementController(GenerarAccessTokenUseCase tokens, DesembolsarCreditoUseCase desembolso) {
-    this.tokens = tokens;
+  public DisbursementController(ResolveCustomerIdentityUseCase resolveCustomerIdentity, DesembolsarCreditoUseCase desembolso) {
+    this.resolveCustomerIdentity = resolveCustomerIdentity;
     this.desembolso = desembolso;
   }
 
   @PostMapping
   public ResponseEntity<?> desembolsar(
-      @RequestHeader(value = "X-Access-Token", required = false) String token,
+      @AuthenticationPrincipal Jwt jwt,
       @Valid @RequestBody DisbursementRequest request) {
-    var customerId = tokens.validate(token);
+    var customerId = resolveCustomerIdentity.execute(jwt.getClaimAsString("iss"), jwt.getSubject());
     if (customerId.isEmpty()) {
-      return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-          .header(HttpHeaders.WWW_AUTHENTICATE, "AccessToken realm=\"credit-simulator\"")
+      return ResponseEntity.status(HttpStatus.FORBIDDEN)
           .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-          .body(ProblemDetailFactory.unauthorized());
+          .body(ProblemDetailFactory.forbidden());
     }
     var result = desembolso.execute(customerId.get(), request.getDestinationAccountId(),
         Boolean.TRUE.equals(request.getTermsAccepted()));

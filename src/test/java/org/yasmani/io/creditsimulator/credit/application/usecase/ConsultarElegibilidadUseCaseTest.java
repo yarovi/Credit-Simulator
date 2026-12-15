@@ -37,7 +37,7 @@ public class ConsultarElegibilidadUseCaseTest {
         null, null, "N"
     );
 
-    when(customers.findByDocumentNumber("70000001"))
+    when(customers.findById(customerId))
         .thenReturn(Optional.of(customer));
 
     when(offers.findActiveByCustomerId(eq(customerId), any()))
@@ -47,7 +47,7 @@ public class ConsultarElegibilidadUseCaseTest {
             mock(CreditOffer.class)
         ));
 
-    var result = useCase.execute("70000001");
+    var result = useCase.execute(customerId);
 
     assertTrue(result.isPresent());
     assertTrue(result.get().hasActiveOffers());
@@ -57,10 +57,11 @@ public class ConsultarElegibilidadUseCaseTest {
   @Test
   void shouldReturnEmptyForUnknownCustomer() {
 
-    when(customers.findByDocumentNumber("99999999"))
+    UUID customerId = UUID.randomUUID();
+    when(customers.findById(customerId))
         .thenReturn(Optional.empty());
 
-    var result = useCase.execute("99999999");
+    var result = useCase.execute(customerId);
 
     assertTrue(result.isEmpty());
     verifyNoInteractions(offers);
