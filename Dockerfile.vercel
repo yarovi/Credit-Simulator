@@ -5,6 +5,9 @@ WORKDIR /app
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
 RUN chmod +x mvnw
+
+COPY openapi openapi
+
 RUN ./mvnw dependency:go-offline -B
 
 COPY src src
