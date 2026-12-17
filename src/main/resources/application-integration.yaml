@@ -1,0 +1,32 @@
+app:
+  datasource:
+    customer:
+      jdbc-url: jdbc:postgresql://localhost:5433/customer_db
+      username: ${CUSTOMER_DB_USER}
+      password: ${CUSTOMER_DB_PASSWORD}
+      driver-class-name: org.postgresql.Driver
+
+    credit:
+      jdbc-url: jdbc:postgresql://localhost:5434/credit_db
+      username: ${CREDIT_DB_USER}
+      password: ${CREDIT_DB_PASSWORD}
+      driver-class-name: org.postgresql.Driver
+
+spring:
+  config:
+    import: "file:./.env.integration[.properties]"
+
+springdoc:
+  swagger-ui:
+    oauth:
+      client-id: ${OIDC_CLIENT_ID}
+      use-pkce-with-authorization-code-grant: true
+    enabled: true
+    path: /swagger-ui.html
+    persist-authorization: false
+    operations-sorter: alpha
+    tags-sorter: alpha
+
+logging:
+  level:
+    org.springframework.security: TRACE

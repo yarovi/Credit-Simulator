@@ -7,4 +7,4 @@ Esta documentación describe el proyecto desde dos perspectivas complementarias:
 
 ## Alcance
 
-El proyecto implementa el proceso de consulta, selección y desembolso de una oferta crediticia. También incluye su cuenta destino y el movimiento contable asociado.
+El proyecto implementa consulta de elegibilidad, consulta y selección de ofertas, desembolso y consulta de movimientos. La identidad del cliente y el acceso a las rutas se resuelven mediante JWT OIDC; no se usa el token temporal propio descrito en documentación previa.

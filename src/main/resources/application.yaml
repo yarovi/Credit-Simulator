@@ -3,7 +3,7 @@ spring:
     name: credit-simulator
 
   profiles:
-    default: local
+    default: cloud
 
   autoconfigure:
     exclude:
@@ -25,15 +25,28 @@ spring:
           audiences:
             - ${OIDC_AUDIENCE}
 
+
 springdoc:
   api-docs:
     enabled: true
     path: /v3/api-docs
 
   swagger-ui:
+    oauth:
+      client-id: ${OIDC_CLIENT_ID}
+      use-pkce-with-authorization-code-grant: true
     enabled: true
     path: /swagger-ui.html
     persist-authorization: false
     operations-sorter: alpha
     tags-sorter: alpha
 
+app:
+  security:
+    oidc:
+      roles-claim: ${OIDC_ROLES_CLAIM:roles}
+      roles-format: ${OIDC_ROLES_FORMAT:ARRAY}
+      organization-id: ${OIDC_ROLES_ORGANIZATION_ID:}
+      authorization-uri: ${OIDC_AUTHORIZATION_URI}
+      token-uri: ${OIDC_TOKEN_URI}
+      audience-scope: ${OIDC_AUDIENCE_SCOPE:}

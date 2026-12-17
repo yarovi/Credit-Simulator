@@ -9,8 +9,15 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 @Configuration
 @EnableWebSecurity
@@ -25,7 +32,7 @@ public class OAuth2ResourceServerConfig {
 
         .authorizeHttpRequests(auth -> {
 
-          if (environment.matchesProfiles("local")) {
+          if (environment.matchesProfiles("local","integration")) {
             auth.requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll();
           }
 
@@ -49,17 +56,84 @@ public class OAuth2ResourceServerConfig {
   }
 
   @Bean
-  public JwtAuthenticationConverter jwtAuthenticationConverter() {
+  public JwtAuthenticationConverter jwtAuthenticationConverter(
+      @Value("${app.security.oidc.roles-claim:roles}")
+      String rolesClaim,
 
-    var authoritiesConverter = new JwtGrantedAuthoritiesConverter();
+      @Value("${app.security.oidc.roles-format:ARRAY}")
+      String rolesFormat,
 
-    authoritiesConverter.setAuthoritiesClaimName("roles");
-    authoritiesConverter.setAuthorityPrefix("ROLE_");
+      @Value("${app.security.oidc.organization-id:}")
+      String organizationId) {
+
+    if (rolesClaim.isBlank()) {
+      throw new IllegalArgumentException(
+          "OIDC roles claim must not be empty");
+    }
+
+    if (!List.of("ARRAY", "ORGANIZATION_MAP").contains(rolesFormat)) {
+      throw new IllegalArgumentException(
+          "Unsupported OIDC roles format: " + rolesFormat);
+    }
+
+    if ("ORGANIZATION_MAP".equals(rolesFormat)
+        && organizationId.isBlank()) {
+      throw new IllegalArgumentException(
+          "OIDC organization ID is required");
+    }
 
     var authenticationConverter = new JwtAuthenticationConverter();
 
-    authenticationConverter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
+    authenticationConverter.setJwtGrantedAuthoritiesConverter(jwt -> {
+
+      Object claim = jwt.getClaims().get(rolesClaim);
+
+      Stream<String> roles = switch (rolesFormat) {
+        case "ARRAY" -> extractArrayRoles(claim);
+        case "ORGANIZATION_MAP" ->
+            extractOrganizationRoles(claim, organizationId);
+        default -> Stream.empty();
+      };
+
+      return roles
+          .filter(role -> !role.isBlank())
+          .distinct()
+          .<GrantedAuthority>map(
+              role -> new SimpleGrantedAuthority("ROLE_" + role))
+          .toList();
+    });
 
     return authenticationConverter;
+  }
+
+  private Stream<String> extractArrayRoles(Object claim) {
+
+    if (!(claim instanceof Collection<?> roles)) {
+      return Stream.empty();
+    }
+
+    if (!roles.stream().allMatch(String.class::isInstance)) {
+      return Stream.empty();
+    }
+
+    return roles.stream()
+        .map(String.class::cast);
+  }
+
+  private Stream<String> extractOrganizationRoles(
+      Object claim, String organizationId) {
+
+    if (!(claim instanceof Map<?, ?> roles)) {
+      return Stream.empty();
+    }
+
+    return roles.entrySet().stream()
+        .filter(entry -> entry.getKey() instanceof String)
+        .filter(entry ->
+            entry.getValue() instanceof Map<?, ?> organizations
+                && organizations.get(organizationId)
+                instanceof String domain
+                && !domain.isBlank())
+        .map(entry -> (String) entry.getKey());
   }
 }

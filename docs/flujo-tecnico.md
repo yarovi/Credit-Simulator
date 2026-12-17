@@ -2,29 +2,24 @@
 
 ## Stack
 
-- Java 17
-- Spring Boot 4.1.2
-- Spring Web MVC
-- Spring Security
-- Spring Data JPA
-- Hibernate
-- PostgreSQL 17
-- Flyway
-- HikariCP
-- Maven
-- JUnit 5
-- Testcontainers
+- JDK 21 y Spring Boot 4.1.2
+- Spring Web MVC y Spring Security OAuth2 Resource Server
+- Spring Data JPA / Hibernate
+- PostgreSQL 17 y Flyway
+- HikariCP, Maven y SpringDoc OpenAPI
+- JUnit 5 y Testcontainers
+- Keycloak como proveedor OIDC local
 
 ## Arquitectura
 
-El proyecto usa módulos por capacidad de negocio y aplica separaciones propias de arquitectura hexagonal.
+El proyecto usa módulos por capacidad de negocio y separaciones propias de arquitectura hexagonal.
 
 ```text
 src/main/java/org/yasmani/io/creditsimulator/
-├── access/          # Generación y validación de tokens
-├── account/         # Dominio y persistencia de cuentas
-├── credit/          # Elegibilidad, ofertas y selección
-├── customer/        # Clientes
+├── access/          # Endpoint de elegibilidad del cliente autenticado
+├── account/         # Dominio, consulta de movimientos y persistencia de cuentas
+├── credit/          # Elegibilidad, ofertas, selección y desembolso
+├── customer/        # Clientes y vínculo de identidad federada
 └── shared/          # Configuración técnica compartida
 ```
 
@@ -43,44 +38,59 @@ infrastructure/
   web/         # Controladores REST
 ```
 
+## Autenticación y resolución de identidad
+
+```text
+JWT HTTP
+  -> Spring Security OAuth2 Resource Server
+    -> validación de firma, issuer y audiencia
+    -> autorización con claim roles
+  -> Controller
+    -> ResolveCustomerIdentityUseCase (iss + sub)
+    -> caso de uso del dominio
+```
+
+`OAuth2ResourceServerConfig` configura una aplicación stateless. Los valores `OIDC_ISSUER_URI`, `OIDC_JWK_SET_URI` y `OIDC_AUDIENCE` definen issuer, claves públicas y audiencia aceptados. `JwtAuthenticationConverter` lee el array superior `roles` y le antepone `ROLE_`; cada endpoint de negocio requiere `credit-user`.
+
+`ResolveCustomerIdentityUseCase` busca un vínculo activo en `customer_identities` por `(issuer, subject)`, que corresponde a las claims `iss` y `sub`. Por tanto, un JWT con firma, issuer y audiencia válidos todavía necesita el rol requerido y una identidad asociada a un cliente.
+
+La API no emite ni almacena tokens propios y no acepta `X-Access-Token`. El contrato OpenAPI configura OAuth2 Authorization Code; en perfil `local`, Swagger UI usa PKCE y el cliente `credit-simulator`. No está configurado el flujo OAuth2 Client Credentials. Los consumidores de la API deben enviar un JWT válido en el encabezado `Authorization`, usando el esquema `Bearer`.
+
+Keycloak se inicia mediante Compose en el puerto `8180`, pero Compose no importa un realm ni configura sus clientes o usuarios. El realm, issuer, audiencia, cliente y claim de roles deben coincidir con las variables de aplicación. Las migraciones de customer incluyen dos vínculos de identidad de ejemplo.
+
 ## Flujo de ejecución
 
 ### Consulta de elegibilidad
 
 ```text
 AccessController
-  -> GenerarAccessTokenUseCase
-    -> ConsultarElegibilidadUseCase
-      -> CustomerRepositoryPort
-        -> CustomerPersistenceAdapter
-        -> CustomerJpaRepository
-        -> customer_db
-      -> CreditOfferRepositoryPort
-        -> CreditOfferPersistenceAdapter
-        -> CreditOfferJpaRepository
-        -> credit_db
-    -> ConcurrentHashMap<String, AccessToken>
+  -> ResolveCustomerIdentityUseCase (iss + sub)
+  -> ConsultarElegibilidadUseCase
+    -> CustomerRepositoryPort -> customer_db
+    -> CreditOfferRepositoryPort -> credit_db
 ```
 
-`GenerarAccessTokenUseCase` consulta elegibilidad y transforma el resultado en un `AccessToken` de UUID aleatorio con expiración UTC.
+`POST /api/v1/creditos/consultas/v2` no recibe body. Devuelve `OFFERS_AVAILABLE` o `NO_OFFERS_AVAILABLE`; no genera un token y la ausencia de ofertas no produce un `404`.
 
 ### Consulta de ofertas
 
 ```text
 CreditOfferController
-  -> GenerarAccessTokenUseCase.validate()
+  -> @AuthenticationPrincipal Jwt
+  -> ResolveCustomerIdentityUseCase
   -> CreditOfferRepositoryPort.findActiveByCustomerId()
   -> CreditOfferJpaRepository
   -> credit_db
 ```
 
-El controlador extrae el `customerId` asociado al token y lo entrega a la consulta de ofertas.
+El repositorio filtra las ofertas cuyo periodo de vigencia contiene la hora actual.
 
 ### Selección de oferta
 
 ```text
 CreditOfferSelectionController
-  -> validar token
+  -> JWT validado por Spring Security
+  -> ResolveCustomerIdentityUseCase
   -> SeleccionarOfertaUseCase
     -> verificar selección previa
     -> buscar oferta activa del cliente
@@ -88,13 +98,14 @@ CreditOfferSelectionController
     -> credit_db
 ```
 
-La selección usa una operación en memoria para comprobar duplicados y una restricción única física en PostgreSQL sobre `customer_id`.
+La tabla de selección posee una restricción única sobre `customer_id`, además de la comprobación funcional de selección previa.
 
 ### Desembolso
 
 ```text
 DisbursementController
-  -> validar token
+  -> JWT validado por Spring Security
+  -> ResolveCustomerIdentityUseCase
   -> DesembolsarCreditoUseCase
     -> bloquear/obtener selección por cliente
     -> verificar oferta activa
@@ -108,157 +119,88 @@ DisbursementController
        -> cambiar selección a DISBURSED
 ```
 
-El caso de uso está marcado con `@Transactional(transactionManager = "creditTransactionManager")`. Un cliente con riesgo `R` crea una aplicación `CANCELLED` y termina sin desembolso. Un cliente con riesgo `N` crea el desembolso y actualiza la cuenta.
+El caso de uso es transaccional con `creditTransactionManager`. Un cliente con riesgo `R` crea una aplicación `CANCELLED` y termina sin desembolso. Con riesgo `N`, se registra el desembolso y se actualiza la cuenta.
 
-La selección se obtiene mediante una consulta bloqueada para reducir carreras concurrentes, y el adaptador de cuenta valida la versión antes de guardar el nuevo balance.
+La selección se obtiene mediante una consulta bloqueada para reducir carreras concurrentes. El adaptador de cuenta valida la versión antes de guardar el nuevo balance.
+
+### Consulta de movimientos
+
+```text
+AccountMovementController
+  -> JWT validado por Spring Security
+  -> ResolveCustomerIdentityUseCase
+  -> ConsultarMovimientosUseCase
+    -> AccountRepositoryPort (validar accountId y pertenencia)
+    -> AccountTransactionRepositoryPort
+    -> credit_db
+```
+
+El filtro `accountId` es opcional; al proporcionarlo, el caso de uso verifica que la cuenta pertenezca al cliente autenticado.
 
 ## Puertos y adaptadores
 
 Los casos de uso dependen de interfaces:
 
-- `CustomerRepositoryPort`
+- `CustomerRepositoryPort` y `CustomerIdentityRepositoryPort`
 - `CreditOfferRepositoryPort`
 - `CreditOfferSelectionRepositoryPort`
 - `AccountRepositoryPort`
+- `AccountTransactionRepositoryPort`
 
-Las implementaciones JPA traducen entidades Hibernate a records de dominio. Esto evita que los casos de uso conozcan directamente JPA.
-
-Ejemplo de traducción:
-
-```text
-CreditOfferEntity -> CreditOffer
-CustomerEntity -> Customer
-AccountEntity -> Account
-```
+Las implementaciones JPA traducen entidades Hibernate a objetos de dominio, evitando que los casos de uso dependan directamente de JPA.
 
 ## Fuentes de datos
 
 ### Configuración dual
 
-`CustomerPersistenceConfig` configura:
+`CustomerPersistenceConfig` configura `customerDataSource`, `customerEntityManagerFactory`, `customerTransactionManager` y los repositorios de customer.
 
-- `customerDataSource`
-- `customerEntityManagerFactory`
-- `customerTransactionManager`
-- repositorios bajo `customer.infrastructure.persistence`
-
-`CreditPersistenceConfig` configura:
-
-- `creditDataSource`
-- `creditEntityManagerFactory`
-- `creditTransactionManager`
-- repositorios bajo `credit.infrastructure.persistence`
-- repositorios bajo `account.infrastructure.persistence`
-
-Ambos usan `HikariDataSource`.
+`CreditPersistenceConfig` configura `creditDataSource`, `creditEntityManagerFactory`, `creditTransactionManager` y los repositorios de credit y account. Ambos usan HikariCP.
 
 ### URLs locales
 
 ```text
-customer_db:
-jdbc:postgresql://localhost:5433/customer_db
-
-credit_db:
-jdbc:postgresql://localhost:5434/credit_db
+customer_db: jdbc:postgresql://localhost:5433/customer_db
+credit_db:   jdbc:postgresql://localhost:5434/credit_db
 ```
 
-Las credenciales se leen desde variables de entorno configuradas mediante `.env`.
+Las credenciales y los parámetros OIDC se configuran mediante variables de entorno cargadas desde `.env` en el perfil local.
 
 ## Flyway
 
-`FlywayConfig` crea dos instancias independientes:
+`FlywayConfig` crea instancias independientes:
 
-- Migraciones de cliente desde `classpath:db/migration/customer`.
-- Migraciones de crédito desde `classpath:db/migration/credit`.
+- Customer: `classpath:db/migration/customer`
+- Credit: `classpath:db/migration/credit`
 
-El orden de ejecución usa `FlywayMigrationInitializer` para asegurarse de que las migraciones terminan antes de crear los `EntityManagerFactory`.
+El esquema de customer incluye `customers` y `customer_identities`. El esquema credit incluye `credit_offers`, `credit_applications`, `accounts`, `disbursements`, `account_transactions` y `credit_offer_selection`.
 
-El esquema está dividido en:
+La relación entre clientes y operaciones crediticias es lógica, no física: `credit_db` no tiene una clave foránea hacia `customer_db`.
 
-### Customer database
+## API y seguridad HTTP
 
-- `customers`
+El proyecto publica documentación SpringDoc en `/v3/api-docs` y Swagger UI en `/swagger-ui.html`. El contrato manual está en `openapi/credit-simulator.yaml`. Swagger UI se permite sin autenticación únicamente con perfil `local`; sus operaciones de negocio sí requieren JWT.
 
-### Credit database
+Endpoints protegidos por `credit-user`:
 
-- `credit_offers`
-- `credit_applications`
-- `accounts`
-- `disbursements`
-- `account_transactions`
-- `credit_offer_selection`
+| Método | Ruta |
+|---|---|
+| `POST` | `/api/v1/creditos/consultas/v2` |
+| `GET` | `/api/v1/creditos/ofertas` |
+| `POST` | `/api/v1/creditos/ofertas/selecciones` |
+| `POST` | `/api/v1/creditos/desembolsos` |
+| `GET` | `/api/v1/cuentas/movimientos` |
 
-La relación entre cliente y crédito es lógica, no física: `credit_db.credit_offers.customer_id` no tiene una clave foránea hacia `customer_db.customers.id`.
+Las demás rutas y métodos se deniegan. CSRF, form login y HTTP Basic están deshabilitados; la política de sesión es stateless.
 
-## Documentación de la API
-
-El proyecto configura SpringDoc:
-
-- Documentación JSON: `/v3/api-docs`
-- Swagger UI: `/swagger-ui.html`
-- Contrato manual adicional: `openapi/credit-simulator.yaml`
-
-El esquema OpenAPI define el token `X-Access-Token` como un esquema API key propio llamado `AccessToken`.
-
-## Modelo REST
-
-Los controladores usan `ResponseEntity` y devoluciones específicas:
-
-- `200 OK`
-- `201 Created`
-- `400 Bad Request`
-- `401 Unauthorized`
-- `404 Not Found`
-- `409 Conflict`
-
-Las selecciones inválidas utilizan respuestas JSON con código y mensaje:
-
-```json
-{
-  "code": "OFFER_ALREADY_PROCESSED",
-  "message": "Ya se procesó una selección de oferta..."
-}
-```
-
-## Seguridad
-
-`OAuth2ResourceServerConfig` deshabilita CSRF y configura una lista blanca para los tres endpoints HTTP implementados.
-
-Todos los demás métodos y rutas se deniegan.
-
-La autenticación funcional posterior no usa Spring Security OAuth:
-
-- El token se genera como UUID.
-- Se almacena en memoria.
-- Se valida contra el mapa local.
-- Expira después de tres minutos.
-
-Limitaciones técnicas:
-
-- Los tokens se pierden al reiniciar la aplicación.
-- No hay soporte horizontal entre múltiples instancias.
-- No hay revocación explícita.
-- No hay sesión distribuida ni almacenamiento persistente.
-
-## Persistencia
-
-### Comportamiento JPA
+## Persistencia y concurrencia
 
 - `open-in-view` está desactivado.
 - Hibernate usa `ddl-auto=validate`.
-- Los esquemas son gestionados por Flyway.
-- Las entidades pertenecen a paquetes de persistencia separados.
-
-### Concurrencia
-
-La selección usa una comprobación de existencia y luego una inserción. La tabla contiene además:
-
-```sql
-CONSTRAINT uk_credit_offer_selection_customer
-UNIQUE (customer_id)
-```
-
-Esto protege duplicados aunque la comprobación inicial pueda enfrentar solicitudes concurrentes.
+- Flyway administra los esquemas.
+- La selección tiene una restricción única por `customer_id`.
+- La actualización de balance usa control de versión.
+- El desembolso se ejecuta en una transacción de la base `credit_db`.
 
 ## Pruebas
 
@@ -268,17 +210,7 @@ Los casos de uso se prueban con repositorios y datos simulados.
 
 ### Pruebas de integración
 
-Utilizan Testcontainers con PostgreSQL:
-
-- Persistencia de clientes.
-- Persistencia de ofertas.
-- Persistencia de cuentas.
-- Persistencia de desembolsos.
-- Configuración de Spring Boot.
-
-La clase `support.IntegrationTest` activa el perfil `test` y puede reutilizarse mediante anotación.
-
-Ejecutar:
+Utilizan Testcontainers con PostgreSQL y cubren persistencia de clientes, ofertas, cuentas y desembolsos, así como la configuración de Spring Boot y autorización JWT.
 
 ```bash
 ./mvnw test
@@ -286,17 +218,13 @@ Ejecutar:
 
 ## Cambiar de motor de base de datos
 
-La capa JPA reduce el acoplamiento funcional, pero el cambio no es completamente transparente.
+La capa JPA reduce el acoplamiento funcional, pero el cambio no es completamente transparente. Para reemplazar PostgreSQL se requiere:
 
-Para reemplazar PostgreSQL se requiere al menos:
+1. Agregar el driver y un perfil para el nuevo motor.
+2. Definir URLs y credenciales.
+3. Agregar migraciones compatibles.
+4. Ajustar tipos PostgreSQL como `UUID`, `TIMESTAMPTZ` y `CHAR`.
+5. Revisar restricciones SQL específicas del motor y configurar el dialecto Hibernate.
+6. Ejecutar migraciones y pruebas de integración.
 
-1. Agregar el driver del nuevo motor.
-2. Crear un perfil específico.
-3. Definir las URLs y credenciales.
-4. Agregar una migración compatible con el motor.
-5. Ajustar tipos PostgreSQL como `UUID`, `TIMESTAMPTZ` y `CHAR`.
-6. Cambiar restricciones SQL basadas en expresiones regex.
-7. Configurar el dialecto Hibernate apropiado.
-8. Ejecutar migraciones e integración completa.
-
-Los perfiles `h2` y `sqlserver` existen como archivos de configuración vacíos o incompletos y no deben considerarse soportados actualmente.
+Los perfiles `h2` y `sqlserver` no deben considerarse soportados actualmente.

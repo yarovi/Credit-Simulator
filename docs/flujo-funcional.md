@@ -2,141 +2,157 @@
 
 ## Objetivo del sistema
 
-Credit Simulator permite determinar si un cliente tiene una oferta crediticia vigente y seleccionar una única oferta para continuar el proceso comercial.
+Credit Simulator permite consultar la elegibilidad de un cliente, sus ofertas vigentes, seleccionar una oferta y continuar con el desembolso y consulta de movimientos.
 
 ## Actores
 
-### Cliente
+### Cliente o consumidor HTTP
 
-Interactúa mediante un documento de identidad de ocho dígitos.
+Se autentica con el proveedor OIDC y envía a la API un JWT de acceso.
 
 ### API
 
-Procesa el documento, obtiene datos del cliente y las ofertas, controla el acceso temporal y registra la selección.
+Valida el JWT y el rol requerido, vincula la identidad federada con un cliente y ejecuta las operaciones disponibles para ese cliente.
+
+### Proveedor OIDC
+
+Emite los JWT que la API acepta. En el entorno local se utiliza Keycloak.
 
 ### Customer Database
 
-Contiene los datos maestros de los clientes.
+Contiene los datos maestros de clientes y las vinculaciones de identidades federadas.
 
 ### Credit Database
 
-Contiene las ofertas, la selección realizada y las estructuras posteriores de cuenta y desembolso.
+Contiene ofertas, selecciones, cuentas, aplicaciones, desembolsos y movimientos.
+
+## Autenticación y autorización
+
+Todas las rutas de negocio requieren un JWT válido emitido por el proveedor OIDC configurado, una audiencia válida y la claim superior `roles` con el rol `credit-user`. El token se envía en el encabezado HTTP `Authorization` con esquema OAuth2 `Bearer`.
+
+El cliente se identifica con la pareja `(iss, sub)` del JWT y la fila correspondiente de `customer_identities`. No se envía el documento de identidad en las operaciones REST; la API tampoco genera un token temporal propio. Swagger UI en perfil `local` utiliza Authorization Code con PKCE. La API solo publica ese flujo y no configura Client Credentials ni acepta el antiguo encabezado `X-Access-Token`.
+
+Respuestas comunes de seguridad:
+
+- `401`: JWT ausente, inválido o expirado.
+- `403`: rol requerido ausente o identidad federada no vinculada.
 
 ## Casos funcionales
 
 ### 1. Consultar elegibilidad
 
-**Entrada:** número de documento.
+**Ruta:** `POST /api/v1/creditos/consultas/v2`
+
+**Entrada:** JWT; no requiere body.
 
 **Proceso:**
 
-1. Buscar el cliente en `customer_db`.
-2. Consultar ofertas cuyo periodo de vigencia contiene la fecha actual.
-3. Si existen ofertas, generar un token temporal de tres minutos.
+1. Validar JWT, audiencia y rol.
+2. Resolver el cliente mediante `iss` y `sub`.
+3. Consultar ofertas activas del cliente.
 
 **Resultados:**
 
-- `200`: cliente elegible y token emitido.
-- `404`: documento inexistente o sin ofertas activas.
+- `200`: devuelve `OFFERS_AVAILABLE` o `NO_OFFERS_AVAILABLE`.
+- `401`: JWT ausente, inválido o expirado.
+- `403`: rol insuficiente o identidad no vinculada.
 
-El documento no se utiliza dentro del token; el token queda asociado al UUID interno del cliente.
+La falta de ofertas se informa en el resultado, no como un `404`.
 
 ### 2. Consultar ofertas
 
-**Entrada:** token recibido en el encabezado `X-Access-Token`.
+**Ruta:** `GET /api/v1/creditos/ofertas`
 
-**Proceso:**
+**Entrada:** JWT.
 
-1. Verificar que el token exista y no haya vencido.
-2. Resolver el UUID del cliente asociado.
-3. Buscar únicamente ofertas activas de ese cliente.
-
-**Resultados:**
-
-- `200`: listado de ofertas activas.
-- `401`: token ausente, desconocido o vencido.
-
-Una oferta activa cumple simultáneamente:
+La API resuelve el cliente autenticado y devuelve solo sus ofertas activas. Una oferta está activa cuando:
 
 ```text
 valid_from <= fecha_actual
 fecha_actual <= valid_until
 ```
 
+Resultados: `200` con las ofertas o una lista vacía; `401` si el JWT no es válido; `403` si falta el rol o la identidad no está vinculada.
+
 ### 3. Seleccionar una oferta
 
-**Entrada:** token temporal y código de oferta.
+**Ruta:** `POST /api/v1/creditos/ofertas/selecciones`
+
+**Entrada:** JWT y código de oferta.
+
+```json
+{"offerCode":"A3F91C72B8E04D65"}
+```
 
 **Proceso:**
 
-1. Validar el token.
-2. Validar que el código no esté vacío.
-3. Verificar si el cliente ya tiene una selección.
-4. Verificar que el código corresponda a una oferta vigente del mismo cliente.
-5. Registrar la selección con estado `SELECTED`.
+1. Resolver el cliente federado.
+2. Validar que el código no esté vacío y que el cliente no tenga una selección previa.
+3. Confirmar que la oferta pertenezca al cliente y siga vigente.
+4. Registrar la selección con estado `SELECTED`.
 
-**Resultados:**
-
-| Resultado | Estado |
+| Resultado | HTTP |
 |---|---:|
 | Selección registrada | `201` |
-| Token inválido o vencido | `401` |
-| Código vacío | `400` |
+| Solicitud inválida | `400` |
+| JWT inválido o ausente | `401` |
+| Rol insuficiente o identidad no vinculada | `403` |
 | Oferta inexistente, ajena o vencida | `404` |
-| Selección previa existente | `409` |
+| Ya existe una selección | `409` |
 
 ### 4. Ejecutar el desembolso
 
-**Entrada:** token temporal, identificador de la cuenta destino y aceptación de términos.
+**Ruta:** `POST /api/v1/creditos/desembolsos`
+
+**Entrada:** JWT, cuenta destino y aceptación de términos.
+
+```json
+{
+  "destinationAccountId": "<uuid>",
+  "termsAccepted": true
+}
+```
 
 **Proceso:**
 
-1. Validar el token.
-2. Obtener la selección vigente del cliente.
-3. Verificar que la selección tenga estado `SELECTED`.
-4. Confirmar que la oferta siga vigente.
-5. Validar que la cuenta pertenezca al cliente, esté activa y tenga la misma moneda que la oferta.
-6. Obtener el riesgo del cliente.
-7. Registrar la aplicación.
+1. Resolver el cliente autenticado y obtener su selección.
+2. Verificar que la selección esté en estado `SELECTED` y que la oferta siga vigente.
+3. Comprobar que la cuenta destino pertenezca al cliente, esté activa y use la moneda de la oferta.
+4. Obtener el riesgo y registrar la aplicación.
 
-**Resultados según el riesgo:**
+- Riesgo `R`: aplicación `CANCELLED`; no se genera desembolso ni movimiento.
+- Riesgo `N`: aplicación `DISBURSED`; se crea el desembolso, se acredita la cuenta y se registra un movimiento `CREDIT`.
 
-- Riesgo `R`: la aplicación queda `CANCELLED`; no se genera desembolso ni movimiento.
-- Riesgo `N`: la aplicación queda `DISBURSED`; se crea el desembolso, se acredita la cuenta y se registra un movimiento `CREDIT`.
-
-**Estados adicionales:**
-
-| Resultado | Estado |
+| Resultado | HTTP |
 |---|---:|
-| Solicitud válida | `201` |
+| Solicitud registrada | `201` |
 | Datos o aceptación inválidos | `400` |
-| Token inválido o vencido | `401` |
+| JWT inválido o ausente | `401` |
+| Rol insuficiente o identidad no vinculada | `403` |
 | Selección, oferta o cuenta no disponibles | `404` |
-| Selección ya procesada o operación concurrente | `409` |
+| Selección procesada u operación concurrente | `409` |
+
+### 5. Consultar movimientos
+
+**Ruta:** `GET /api/v1/cuentas/movimientos`
+
+**Entrada:** JWT y filtro opcional `accountId` (UUID).
+
+Devuelve los movimientos del cliente autenticado, ordenados por fecha descendente. Si se especifica una cuenta, debe pertenecer al cliente. Una cuenta no disponible devuelve `404`, un identificador mal formado devuelve `400` y una consulta sin movimientos devuelve una lista vacía.
 
 ## Flujo completo
 
 ```text
-Cliente
-  -> envía documento
-  -> recibe token temporal
-  -> consulta ofertas con el token
+Cliente / consumidor HTTP
+  -> obtiene un JWT del proveedor OIDC
+  -> consulta elegibilidad
+  -> consulta ofertas
   -> selecciona una oferta
-  -> recibe confirmación con el identificador y estado
+  -> solicita el desembolso
+  -> consulta movimientos
 ```
 
-```text
-POST consultas
-  -> buscar cliente
-  -> buscar ofertas activas
-  -> existe elegibilidad
-      -> generar token
-      -> consultar ofertas
-      -> seleccionar oferta
-      -> desembolsar sobre una cuenta activa
-  -> no existe elegibilidad
-      -> 404
-```
+La misma identidad del JWT se utiliza en cada operación: la API no emite un token secundario entre pasos.
 
 ## Datos semilla
 
@@ -148,25 +164,18 @@ POST consultas
 | `70000004` | Diego Salazar | 1 oferta vigente |
 | `70000005` | Elena Vargas | 1 oferta vencida |
 
+Los documentos describen datos de ejemplo y no son entrada para los endpoints actuales. El JWT debe presentar un `iss` y `sub` vinculados a un cliente en `customer_identities`.
+
 ## Reglas importantes
 
-- Un cliente solo puede realizar una selección.
-- Una selección no permite reutilizar el flujo para otra oferta.
-- El token expira después de tres minutos.
-- El token es específico del cliente asociado.
-- El código de oferta debe pertenecer al cliente autenticado.
-- Las ofertas vencidas no pueden seleccionarse.
-- El riesgo `R` cancela la aplicación.
-- El riesgo `N` permite desembolsar.
-- La cuenta destino debe pertenecer al cliente y utilizar la moneda de la oferta.
-- El monto desembolsado corresponde al monto de la oferta.
-- La selección cambia de `SELECTED` a `DISBURSED` después de un desembolso exitoso.
+- Todas las rutas de negocio requieren JWT y el rol `credit-user`.
+- La identidad del cliente depende de la pareja `(iss, sub)` y no del documento.
+- Un cliente solo puede registrar una selección.
+- Las ofertas vencidas o pertenecientes a otro cliente no se pueden seleccionar.
+- La cuenta destino debe pertenecer al cliente, estar activa y tener la moneda de la oferta.
+- El riesgo `R` cancela la aplicación; el riesgo `N` permite el desembolso.
+- La selección pasa de `SELECTED` a `DISBURSED` tras un desembolso exitoso.
 
 ## Alcance no implementado
 
-No se exponen actualmente operaciones REST para:
-
-- Consultar movimientos.
-- Consultar aplicaciones.
-- Revertir una selección.
-- Renovar o revocar tokens.
+No se exponen operaciones REST para consultar aplicaciones, revertir una selección ni renovar o revocar tokens OAuth2. La emisión y ciclo de vida de los JWT corresponde al proveedor OIDC.

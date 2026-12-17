@@ -11,13 +11,28 @@ import io.swagger.v3.oas.models.security.OAuthFlows;
 import io.swagger.v3.oas.models.security.Scopes;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+
+
 @Configuration
+@Profile({"local", "integration"})
 public class OpenApiConfig {
 
   public static final String SECURITY_SCHEME = "OAuth2";
 
   @Bean
-  public OpenAPI creditSimulatorOpenAPI() {
+  public OpenAPI creditSimulatorOpenAPI(
+      @Value("${app.security.oidc.authorization-uri}") String authorizationUri,
+      @Value("${app.security.oidc.token-uri}") String tokenUri,
+      @Value("${app.security.oidc.audience-scope:}") String audienceScope) {
+
+    var scopes = new Scopes()
+        .addString("openid", "OpenID Connect");
+
+    if (!audienceScope.isBlank()) {
+      scopes.addString(audienceScope, "Project audience");
+    }
 
     return new OpenAPI()
         .info(new Info()
@@ -43,19 +58,14 @@ public class OpenApiConfig {
                 """))
         .components(new Components()
             .addSecuritySchemes(
-                "OAuth2",
+                SECURITY_SCHEME,
                 new SecurityScheme()
                     .type(SecurityScheme.Type.OAUTH2)
                     .flows(new OAuthFlows()
                         .authorizationCode(new OAuthFlow()
-                            .authorizationUrl(
-                                "http://localhost:8180/realms/credit-simulator/protocol/openid-connect/auth"
-                            )
-                            .tokenUrl(
-                                "http://localhost:8180/realms/credit-simulator/protocol/openid-connect/token"
-                            )
-                            .scopes(new Scopes()
-                                .addString("openid", "OpenID Connect"))
+                            .authorizationUrl(authorizationUri)
+                            .tokenUrl(tokenUri)
+                            .scopes(scopes)
                         )
                     )
             )

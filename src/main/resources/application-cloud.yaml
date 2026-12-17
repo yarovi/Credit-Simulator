@@ -1,0 +1,27 @@
+app:
+  datasource:
+    customer:
+      jdbc-url: ${CUSTOMER_DB_URL}
+      username: ${CUSTOMER_DB_USER}
+      password: ${CUSTOMER_DB_PASSWORD}
+      driver-class-name: org.postgresql.Driver
+
+    credit:
+      jdbc-url: ${CREDIT_DB_URL}
+      username: ${CREDIT_DB_USER}
+      password: ${CREDIT_DB_PASSWORD}
+      driver-class-name: org.postgresql.Driver
+
+spring:
+  config:
+    import: "optional:file:./.env.cloud[.properties]"
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  level:
+    org.springframework.security: WARN
